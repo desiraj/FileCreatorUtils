@@ -1,20 +1,20 @@
 package org.filecreatorutils.download;
 
-import java.io.BufferedInputStream;
-import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.net.URL;
+import java.io.InputStream;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.Set;
 
 import org.jsoup.Jsoup;
-import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
-import org.jsoup.select.Elements;
 
 /**
  * Methods to download files from urls
  * 
- * @author DesirÈe Ab·n
+ * @author Desir√©e Ab√°n
  *
  */
 public class DownloadFilesFromUrl {
@@ -22,90 +22,40 @@ public class DownloadFilesFromUrl {
 	private static final String MAIN_DIRECTORY = "{insert url here}";
 	private static final String MAIN_FOLDER = "{insert result folder here}";
 
-	public static void main(final String[] args) {
-
-		searchDirectory("", MAIN_FOLDER);
-		System.out.println("END");
+	public static void main(String[] args) throws IOException {
+		download(URI.create(MAIN_DIRECTORY), Path.of(MAIN_FOLDER));
 	}
 
-	private static void searchDirectory(final String url, final String folder) {
-		System.out.println("Buscando en url: " + url);
-		try {
-			if (!checkIfFolderExists(folder)) {
-				System.out.println("Creando directorio: " + folder);
-				(new File(folder)).mkdirs();
+	static void download(URI root, Path folder) throws IOException {
+		URI base = root.getPath().endsWith("/") ? root : URI.create(root + "/");
+		searchDirectory(base, base, folder, new HashSet<>());
+	}
+
+	private static void searchDirectory(URI root, URI directory, Path folder, Set<URI> visited) throws IOException {
+		if (!visited.add(directory)) {
+			return;
+		}
+		Files.createDirectories(folder);
+		for (Element link : Jsoup.connect(directory.toString()).get().select("a[href]")) {
+			URI uri = directory.resolve(link.attr("href"));
+			URI relative = root.relativize(uri);
+			if (relative.isAbsolute() || uri.getRawQuery() != null || uri.getRawFragment() != null) {
+				continue;
 			}
-			final Document doc = Jsoup.connect(MAIN_DIRECTORY + url).get();
-			final Elements links = doc.getElementsByTag("a");
-			for (Element link : links) {
-				final String text = url + link.attr("href");
-				if (text.endsWith("/")) {
-					searchDirectory(text, MAIN_FOLDER + text);
-				} else {
-					final String[] split = text.split("/");
-					final String file = split[split.length - 1];
-					if (file.contains(".")) {
-						downloadFile(text);
-					}
+			String path = relative.getPath();
+			if (path.isEmpty() || path.contains("\\") || path.contains(":") || path.startsWith("/")
+					|| path.contains("../") || path.endsWith("/..") || path.equals("..")) {
+				continue;
+			}
+			Path target = folder.resolve(path);
+			if (path.endsWith("/")) {
+				searchDirectory(root, uri, folder, visited);
+			} else if (target.getFileName().toString().contains(".") && Files.notExists(target)) {
+				Files.createDirectories(target.toAbsolutePath().getParent());
+				try (InputStream input = uri.toURL().openStream()) {
+					Files.copy(input, target);
 				}
 			}
-		} catch (final IOException ex) {
-			ex.printStackTrace();
 		}
-	}
-
-	/**
-	 * Downloads a single file from an url if it doesn't exist in the filesystem
-	 * 
-	 * @param url
-	 */
-	private static void downloadFile(final String url) {
-		if (!checkIfFileExists(MAIN_FOLDER + url)) {
-			System.out.println("Descargando archivo: " + url);
-			try (BufferedInputStream inputStream = new BufferedInputStream(new URL(MAIN_DIRECTORY + url).openStream());
-					FileOutputStream fileOS = new FileOutputStream(MAIN_FOLDER + url)) {
-				final byte[] data = new byte[1024];
-				int byteContent;
-				while ((byteContent = inputStream.read(data, 0, 1024)) != -1) {
-					fileOS.write(data, 0, byteContent);
-				}
-			} catch (final IOException e) {
-				e.printStackTrace();
-			}
-		}
-	}
-
-	/**
-	 * Checks if folder exists
-	 * 
-	 * @param folderName
-	 * @return
-	 */
-	private static boolean checkIfFolderExists(final String folderName) {
-		boolean found = false;
-
-		final File file = new File(folderName);
-		if (file.exists() && file.isDirectory()) {
-			found = true;
-		}
-
-		return found;
-	}
-
-	/**
-	 * Checks if file exists
-	 * 
-	 * @param fileName
-	 * @return
-	 */
-	private static boolean checkIfFileExists(final String fileName) {
-		boolean found = false;
-
-		final File file = new File(fileName);
-		if (file.exists() && file.isFile()) {
-			found = true;
-		}
-
-		return found;
 	}
 }
